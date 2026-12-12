@@ -227,9 +227,23 @@
         background-color: var(--color-attention-muted, #d4a72c);
       }
       #gexdis-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-      #gexdis-actions .gexdis-action-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #gexdis-actions .gexdis-action-tag strong { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-      #gexdis-actions .gexdis-action-tag > span:last-child:not(:empty) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      #gexdis-actions .gexdis-action-tag {
+        display: inline-flex; align-items: center; gap: 4px;
+        max-width: 28px; overflow: hidden; white-space: nowrap;
+        border: none; cursor: pointer; transition: max-width 0.15s ease;
+      }
+      #gexdis-actions .gexdis-action-tag.gexdis-expanded { max-width: 250px; }
+      #gexdis-actions .gexdis-action-icon { line-height: 1; }
+      #gexdis-actions .gexdis-action-count { flex-shrink: 0; }
+      #gexdis-actions .gexdis-action-label,
+      #gexdis-actions .gexdis-action-summary {
+        display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+      }
+      #gexdis-actions .gexdis-action-tag.gexdis-expanded .gexdis-action-label,
+      #gexdis-actions .gexdis-action-tag.gexdis-expanded .gexdis-action-summary {
+        display: inline;
+      }
+      #gexdis-actions .gexdis-action-tag .gexdis-action-label { font-weight: 600; }
     `;
     document.head.appendChild(style);
   }
@@ -258,15 +272,16 @@
       case "downloaded":
         return { icon: "↓", label: "Downloaded", tone: "info", summary: action.path || "file" };
       case "unpacked":
-        return { icon: "▣", label: "Unpacked", tone: "info", summary: `${action.unpacked ?? 0} files` };
+        return { icon: "▣", label: "Unpacked", tone: "info", summary: `${action.unpacked ?? 0} files`, count: action.unpacked ?? 0 };
       case "copied":
-        return { icon: "✓", label: "Copied", tone: "success", summary: `${action.copied ?? 0} items` };
+        return { icon: "⎘", label: "Copied", tone: "success", summary: `${action.copied ?? 0} items`, count: action.copied ?? 0 };
       case "removed":
         return {
           icon: action.failed ? "⚠" : "⌫",
           label: action.failed ? "Cleanup partial" : "Cleaned",
           tone: "warning",
           summary: `${action.removed ?? 0} removed${action.failed ? ` · ${action.failed} failed` : ""}`,
+          count: action.removed ?? 0,
         };
       case "planned":
         // Just the asset name, colored green (new) or yellow (already
@@ -289,24 +304,43 @@
     container.innerHTML = "";
 
     actions.forEach((action) => {
-      const tag = document.createElement("span");
+      const tag = document.createElement("button");
+      tag.type = "button";
       tag.dataset.viewComponent = "true";
-      tag.classList.add("Label", "Label--large");
-      tag.classList.add("gexdis-action-tag");
-      const { icon, label, tone, summary } = actionLabel(action);
+      tag.classList.add("Label", "Label--large", "gexdis-action-tag");
+      const { icon, label, tone, summary, count } = actionLabel(action);
       tag.classList.add(`Label--${tone}`);
       tag.dataset.status = action.status || "unknown";
       tag.title = `${label}: ${actionDetails(action)}`;
       tag.setAttribute("aria-label", tag.title);
+      tag.setAttribute("aria-expanded", "false");
 
       const iconNode = document.createElement("span");
+      iconNode.className = "gexdis-action-icon";
       iconNode.setAttribute("aria-hidden", "true");
       iconNode.textContent = icon;
+      tag.appendChild(iconNode);
+
+      if (count !== undefined) {
+        const countNode = document.createElement("span");
+        countNode.className = "Counter gexdis-action-count";
+        countNode.textContent = String(count);
+        tag.appendChild(countNode);
+      }
+
       const labelNode = document.createElement("strong");
+      labelNode.className = "gexdis-action-label";
       labelNode.textContent = label;
       const summaryNode = document.createElement("span");
+      summaryNode.className = "gexdis-action-summary";
       summaryNode.textContent = summary;
-      tag.append(iconNode, labelNode, summaryNode);
+      tag.append(labelNode, summaryNode);
+
+      tag.addEventListener("click", () => {
+        const expanded = tag.classList.toggle("gexdis-expanded");
+        tag.setAttribute("aria-expanded", String(expanded));
+      });
+
       container.appendChild(tag);
     });
   }
