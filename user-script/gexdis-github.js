@@ -9,7 +9,7 @@
 // @grant        GM.registerMenuCommand
 // @connect      nas.home
 // @connect      http://nas.home:10203
-// @version      2026.12.12.1
+// @version      2026.12.13
 // @author       NOiSE
 // @description  Send GitHub repository artefacts to GexDis downloader
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=github.com
@@ -229,14 +229,11 @@
       #gexdis-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
       #gexdis-actions .gexdis-action-tag {
         display: inline-flex; align-items: center; gap: 4px;
-        max-width: 28px; overflow: hidden; white-space: nowrap;
-        border: none; cursor: pointer; transition: max-width 0.15s ease;
+        max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        border: none; cursor: pointer;
       }
-      #gexdis-actions .gexdis-action-tag.gexdis-expanded { max-width: 250px; }
-      #gexdis-actions .gexdis-action-icon { line-height: 1; }
-      #gexdis-actions .gexdis-action-count { flex-shrink: 0; }
-      #gexdis-actions .gexdis-action-label,
-      #gexdis-actions .gexdis-action-summary {
+      #gexdis-actions .gexdis-action-tag .gexdis-action-label,
+      #gexdis-actions .gexdis-action-tag .gexdis-action-summary {
         display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis;
       }
       #gexdis-actions .gexdis-action-tag.gexdis-expanded .gexdis-action-label,
