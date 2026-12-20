@@ -9,7 +9,7 @@
 // @grant        GM.registerMenuCommand
 // @connect      nas.home
 // @connect      http://nas.home:10203
-// @version      2026.12.13
+// @version      2026.12.20
 // @author       NOiSE
 // @description  Send GitHub repository artefacts to GexDis downloader
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=github.com
@@ -23,8 +23,8 @@
 
   const DIV_SELECTOR =
     "#repo-content-pjax-container > div > div > div > div.Box-body > div.d-flex.flex-md-row.flex-column > div.d-flex.flex-row.flex-1.tmp-mb-3.wb-break-word > div.flex-1";
-  const BUTTON_LABEL = "Download assets with GExDis";
-  const BUTTON_LABEL_REDOWNLOAD = "Re-download assets with GExDis";
+  const BUTTON_LABEL = "Download with GExDis";
+  const BUTTON_LABEL_REDOWNLOAD = "Re-download with GExDis";
   const BUTTON_BUSY_LABEL = "GExDis working…";
 
   // Settings live in the userscript manager's storage and are edited from its
@@ -227,20 +227,27 @@
         background-color: var(--color-attention-muted, #d4a72c);
       }
       #gexdis-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-      #gexdis-actions .gexdis-action-tag {
-        display: inline-flex; align-items: center; gap: 4px;
-        max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        border: none; cursor: pointer;
+      .gexdis-pill {
+        --c: var(--color-success-fg, #1a7f37); --cs: var(--color-success-subtle, #dafbe1); --cm: var(--color-success-muted, #4ac26b66);
+        display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+        font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer;
+        color: var(--c); background: var(--cs); border: 1px solid var(--cm); border-radius: 14px;
       }
-      #gexdis-actions .gexdis-action-tag .gexdis-action-label,
-      #gexdis-actions .gexdis-action-tag .gexdis-action-summary {
-        display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-      }
-      #gexdis-actions .gexdis-action-tag.gexdis-expanded .gexdis-action-label,
-      #gexdis-actions .gexdis-action-tag.gexdis-expanded .gexdis-action-summary {
-        display: inline;
-      }
-      #gexdis-actions .gexdis-action-tag .gexdis-action-label { font-weight: 600; }
+      .gexdis-pill[data-tone="warning"] { --c: var(--color-attention-fg, #9a6700); --cs: var(--color-attention-subtle, #fff8c5); --cm: var(--color-attention-muted, #d4a72c66); }
+      .gexdis-pill[data-tone="danger"] { --c: var(--color-danger-fg, #cf222e); --cs: var(--color-danger-subtle, #ffebe9); --cm: var(--color-danger-muted, #ff818266); }
+      .gexdis-pill-icon { font-size: 14px; }
+      .gexdis-pill-caret { font-size: 10px; transition: transform .15s; }
+      .gexdis-pill[aria-expanded="true"] .gexdis-pill-caret { transform: rotate(180deg); }
+      #gexdis-details { flex-basis: 100%; border: 1px solid var(--color-border-default, #d0d7de); border-radius: 6px; font-size: 12px; overflow: hidden; }
+      #gexdis-details[hidden] { display: none; }
+      .gexdis-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
+      .gexdis-row + .gexdis-row { border-top: 1px solid var(--color-border-muted, #d8dee4); }
+      .gexdis-row strong { font-weight: 500; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gexdis-row-summary { color: var(--color-fg-muted, #656d76); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gexdis-row[data-tone="success"] .gexdis-row-icon { color: var(--color-success-fg, #1a7f37); }
+      .gexdis-row[data-tone="info"] .gexdis-row-icon { color: var(--color-accent-fg, #0969da); }
+      .gexdis-row[data-tone="warning"] .gexdis-row-icon { color: var(--color-attention-fg, #9a6700); }
+      .gexdis-row[data-tone="danger"] .gexdis-row-icon { color: var(--color-danger-fg, #cf222e); }
     `;
     document.head.appendChild(style);
   }
@@ -294,51 +301,69 @@
     }
   }
 
+  // One summary pill; click it to list every action underneath.
+  let gexdisDetailsOpen = false;
+
+  function summarizeActions(actions) {
+    const count = (status) => actions.filter((a) => a.status === status).length;
+    const planned = actions.filter((a) => a.status === "planned");
+    const word = (n) => `${n} ${n === 1 ? "asset" : "assets"}`;
+    if (planned.length === actions.length) {
+      const again = planned.every((a) => a.alreadyDownloaded);
+      return {
+        icon: again ? "↺" : "✓",
+        tone: again ? "warning" : "success",
+        label: `${word(planned.length)} ${again ? "already downloaded" : "ready"}`,
+      };
+    }
+    const failed = count("failed");
+    const done = count("downloaded") || actions.length;
+    return failed
+      ? { icon: "⚠", tone: "danger", label: `${failed} failed · ${done} done` }
+      : { icon: "✓", tone: "success", label: `${word(done)} done` };
+  }
+
   function insertActionTags(actions = []) {
     const container = document.querySelector("#gexdis-actions");
-    if (!container) return;
+    const details = document.querySelector("#gexdis-details");
+    if (!container || !details) return;
 
     container.innerHTML = "";
+    details.innerHTML = "";
+    if (!actions.length) return;
+
+    const { icon, tone, label } = summarizeActions(actions);
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "gexdis-pill";
+    pill.dataset.tone = tone;
+    pill.dataset.viewComponent = "true";
+    pill.setAttribute("aria-expanded", String(gexdisDetailsOpen));
+    pill.append(
+      Object.assign(document.createElement("span"), { textContent: icon, className: "gexdis-pill-icon" }),
+      Object.assign(document.createElement("span"), { textContent: label }),
+      Object.assign(document.createElement("span"), { textContent: "▾", className: "gexdis-pill-caret" }),
+    );
+    details.hidden = !gexdisDetailsOpen;
+    pill.addEventListener("click", () => {
+      gexdisDetailsOpen = !gexdisDetailsOpen;
+      details.hidden = !gexdisDetailsOpen;
+      pill.setAttribute("aria-expanded", String(gexdisDetailsOpen));
+    });
+    container.appendChild(pill);
 
     actions.forEach((action) => {
-      const tag = document.createElement("button");
-      tag.type = "button";
-      tag.dataset.viewComponent = "true";
-      tag.classList.add("Label", "Label--large", "gexdis-action-tag");
-      const { icon, label, tone, summary, count } = actionLabel(action);
-      tag.classList.add(`Label--${tone}`);
-      tag.dataset.status = action.status || "unknown";
-      tag.title = `${label}: ${actionDetails(action)}`;
-      tag.setAttribute("aria-label", tag.title);
-      tag.setAttribute("aria-expanded", "false");
-
-      const iconNode = document.createElement("span");
-      iconNode.className = "gexdis-action-icon";
-      iconNode.setAttribute("aria-hidden", "true");
-      iconNode.textContent = icon;
-      tag.appendChild(iconNode);
-
-      if (count !== undefined) {
-        const countNode = document.createElement("span");
-        countNode.className = "Counter gexdis-action-count";
-        countNode.textContent = String(count);
-        tag.appendChild(countNode);
-      }
-
-      const labelNode = document.createElement("strong");
-      labelNode.className = "gexdis-action-label";
-      labelNode.textContent = label;
-      const summaryNode = document.createElement("span");
-      summaryNode.className = "gexdis-action-summary";
-      summaryNode.textContent = summary;
-      tag.append(labelNode, summaryNode);
-
-      tag.addEventListener("click", () => {
-        const expanded = tag.classList.toggle("gexdis-expanded");
-        tag.setAttribute("aria-expanded", String(expanded));
-      });
-
-      container.appendChild(tag);
+      const row = document.createElement("div");
+      const info = actionLabel(action);
+      row.className = "gexdis-row";
+      row.dataset.tone = info.tone;
+      row.title = actionDetails(action);
+      row.append(
+        Object.assign(document.createElement("span"), { textContent: info.icon, className: "gexdis-row-icon" }),
+        Object.assign(document.createElement("strong"), { textContent: info.label }),
+        Object.assign(document.createElement("span"), { textContent: info.summary, className: "gexdis-row-summary" }),
+      );
+      details.appendChild(row);
     });
   }
 
@@ -362,7 +387,7 @@
     if (!gexdisButton) return;
     gexdisButton.disabled = busy;
     const label = gexdisAlreadyDownloaded ? BUTTON_LABEL_REDOWNLOAD : BUTTON_LABEL;
-    gexdisButton.textContent = busy ? BUTTON_BUSY_LABEL : `${label} (${gexdisDownloads})`;
+    gexdisButton.textContent = busy ? BUTTON_BUSY_LABEL : label;
   }
 
   function setButtonDisabled(reason) {
@@ -439,15 +464,13 @@
       setButtonTone(downloaded !== undefined);
       setButtonBusy(false);
       insertActionTags(result.actions || []);
-      const assetWord = gexdisDownloads === 1 ? "asset" : "assets";
-      if (downloaded) {
-        const when = downloaded.downloadedAt
-          ? ` on ${new Date(downloaded.downloadedAt).toLocaleString()}`
-          : "";
-        setStatus(`${gexdisDownloads} matching ${assetWord} already downloaded${when}.`, "warning");
-      } else {
-        setStatus(`${gexdisDownloads} matching ${assetWord} ready to download.`, "success");
-      }
+      // The summary pill already says "N assets ready / already downloaded".
+      setStatus(
+        downloaded?.downloadedAt
+          ? `Downloaded ${new Date(downloaded.downloadedAt).toLocaleString()}.`
+          : "",
+        downloaded ? "warning" : "muted",
+      );
     } catch (err) {
       console.error("queryVariant failed:", err);
       gexdisDownloads = 0;
@@ -576,6 +599,10 @@
     const actions = document.createElement("span");
     actions.id = "gexdis-actions";
 
+    const details = document.createElement("div");
+    details.id = "gexdis-details";
+    details.hidden = true;
+
     const status = document.createElement("span");
     status.id = "gexdis-status";
     status.setAttribute("role", "status");
@@ -584,6 +611,7 @@
     span.appendChild(anchor);
     span.appendChild(button);
     span.appendChild(actions);
+    span.appendChild(details);
     span.appendChild(status);
     div.appendChild(span);
 
